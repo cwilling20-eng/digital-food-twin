@@ -1,34 +1,37 @@
-// --- Input: user_ids from the parent workflow ---
-// Defensive: handle missing input (e.g. a manual editor execute-test with no
-// pinned trigger data) and user_ids arriving as a JSON string or CSV string.
-const triggerJson = $('When Executed by Another Workflow').first().json || {};
-let userIds = triggerJson.user_ids;
-
-if (typeof userIds === 'string') {
-  try { userIds = JSON.parse(userIds); }
-  catch (e) { userIds = userIds.split(',').map(s => s.trim()).filter(Boolean); }
-}
-if (!Array.isArray(userIds)) userIds = [];
+// --- Input: group IDs come from the Resolve Group IDs node (names → UUIDs are
+// resolved INSIDE this workflow; the LLM only ever passes friend names).
+const resolution = $('Resolve Group IDs').first().json || {};
+let userIds = Array.isArray(resolution.user_ids) ? resolution.user_ids.filter(Boolean) : [];
 
 if (userIds.length === 0) {
   return [{ json: {
-    error: 'No user_ids received. Pass user_ids as an array of profile UUIDs. If testing manually in the editor, pin test data on the trigger node first, e.g. {"user_ids": ["<uuid1>", "<uuid2>"]}.',
+    error: resolution.resolution_error || 'No group members resolved.',
     group_size: 0,
-    members: []
+    members: [],
+    friend_resolution: {
+      matched_friends: resolution.matched_friends || [],
+      not_found: resolution.not_found || []
+    }
   }}];
 }
 
 // Each Supabase node outputs one item per row; alwaysOutputData can emit a
 // single empty item when a query returns no rows, so filter those out.
-const rows = (nodeName) => $(nodeName).all()
-  .map(i => i.json)
-  .filter(j => j && Object.keys(j).length > 0);
+// Throws a named error when a canvas node is missing/renamed, since n8n's
+// rename auto-update never touches these plain string arguments.
+const rows = (nodeName) => {
+  let items;
+  try { items = $(nodeName).all(); }
+  catch (e) { throw new Error('rows(): no node named "' + nodeName + '" on the canvas - check for renames or trailing spaces'); }
+  return items.map(i => i.json).filter(j => j && Object.keys(j).length > 0);
+};
 
 const profiles = rows('Get Profiles');
 const publicProfiles = rows('Get Public Profiles');
 const constraints = rows('Get Dietary Constraints');
 const cuisinePrefs = rows('Get Cuisine Preferences');
 const flavorProfiles = rows('Get Flavor Profiles');
+const foodDislikes = rows('Get Food Dislikes');
 
 // Build a profile for each user
 const groupMembers = userIds.map(userId => {
@@ -37,6 +40,7 @@ const groupMembers = userIds.map(userId => {
   const userConstraints = constraints.find(c => c.user_id === userId) || {};
   const userCuisines = cuisinePrefs.filter(c => c.user_id === userId) || [];
   const userFlavor = flavorProfiles.find(f => f.user_id === userId) || {};
+  const userFoodDislikes = foodDislikes.find(d => d.user_id === userId) || {};
   
   return {
     user_id: userId,
@@ -49,7 +53,7 @@ const groupMembers = userIds.map(userId => {
     
     // Preferences (SOFT - try to match)
     favorite_foods: profile.favorite_foods || [],
-    dislikes: profile.dislikes || [],
+    dislikes: [...new Set([...(profile.dislikes || []), ...(userFoodDislikes.disliked_foods || []), ...(userFoodDislikes.avoid_ingredients || [])])],
     
     // Cuisine preferences
     favorite_cuisines: userCuisines.map(c => c.cuisine_type),
@@ -110,7 +114,17 @@ return [{
     },
     
     // Recommendation summary
-    recommendation_notes: generateRecommendationNotes(groupMembers, sharedCuisines, allAllergies, allNeverEat)
+    recommendation_notes: generateRecommendationNotes(groupMembers, sharedCuisines, allAllergies, allNeverEat),
+
+    // Name-resolution report: which requested names were matched to friends
+    // and which weren't (their preferences are NOT included in this output).
+    friend_resolution: {
+      matched_friends: (resolution.matched_friends || []).map(m => ({ requested_name: m.requested_name, display_name: m.display_name })),
+      not_found: resolution.not_found || [],
+      warning: (resolution.not_found || []).length
+        ? 'Could not match to your friends list: ' + (resolution.not_found || []).join(', ') + '. Their preferences are NOT included - tell the user.'
+        : null
+    }
   }
 }];
 

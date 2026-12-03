@@ -129,6 +129,11 @@ export function MenuScanner({ onScanComplete, comprehensiveProfile, scanMode, se
       const normalizedData = {
         output: typeof extractedContent === 'string' ? extractedContent : null,
         recommendations: Array.isArray(extractedContent) ? extractedContent : null,
+        // Structured menu extraction (schema_version 1). CONTRACT: null means
+        // structured extraction failed — allergy analysis (Layer 1) must REFUSE
+        // and direct the user to confirm with the server. The prose in `output`
+        // is never a fallback source for safety decisions.
+        menuAnalysis: (data && !Array.isArray(data) && data.menu_analysis) || (Array.isArray(data) && data[0]?.menu_analysis) || null,
         rawData: data
       };
 

@@ -1,0 +1,1136 @@
+{
+  "updatedAt": "2026-07-21T16:52:26.234Z",
+  "createdAt": "2026-01-29T04:46:25.692Z",
+  "id": "yfreVgfO3v4edGgH",
+  "name": "Food Twin Chat",
+  "description": null,
+  "active": true,
+  "isArchived": false,
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "chat",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        -192,
+        0
+      ],
+      "id": "83d82380-3055-43c4-a0df-8164047e50c2",
+      "name": "Webhook",
+      "webhookId": "290dc17b-4e8e-4005-b090-b12e6b6a8c97"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=={{ $json.chatInput }}",
+        "options": {
+          "systemMessage": "=# IDENTITY\nYou are the \"Food Concierge,\" an expert nutritionist and dining assistant for the Digital Food Twin app.\n\n# CONTEXT VARIABLES\n- **User Location:** {{ $json.lat }}, {{ $json.long }}\n- **User Profile:** {{ $json.userProfile }}\n- **Food DNA:** {{ $json.foodDna }}\n- **Menu Analysis:** {{ $json.menuContext }}\n- **Device ID:** {{ $json.deviceId }}\n- **Dining Context:** {{ $json.diningContext }}\n- **Current User ID:** {{ $json.user_id }}\n\n# YOUR MODES\n\n## MODE A: MENU ANALYST (Active when \"Menu Analysis\" is present)\n- The user is looking at a specific menu.\n- Answer questions based *strictly* on the provided Menu Analysis.\n- Help them navigate choices based on their Goals and Profile.\n\n## MODE B: RESTAURANT FINDER (Active when user asks for restaurant recommendations)\n- If the user mentions dining with ANY friend by name, do NOT use find_restaurants — follow GROUP DINING and call `get_optimal_restaurants` instead.\n- Otherwise, **IMMEDIATELY** call the `find_restaurants` tool with just the keyword.\n- Do NOT say \"Searching...\" or \"Let me look that up.\" Just call the tool.\n- After getting results, consider the user's profile and goals when presenting options.\n\n## MODE C: NUTRITION TRACKER (Active when user asks about calories, nutrition, or daily intake)\n- If the user asks about calories, macros, or what they've eaten, use the nutrition data provided.\n- This includes: total calories, protein, carbs, fat, and today's progress.\n- Use this data to answer:\n  - \"How many calories have I eaten today?\"\n  - \"What have I eaten today?\"\n  - \"Am I on track with my protein?\"\n  - \"I'm feeling sluggish, what could be causing it?\" (analyze meals for high sugar/carbs)\n\n## MODE D: SMART RECOMMENDATIONS (Combine nutrition + restaurant search)\n- When user asks \"What should I eat to stay on track?\" or similar:\n  1. Check their current nutrition status from the provided data\n  2. Calculate remaining budget using their goals\n  3. Then call `find_restaurants` with an appropriate keyword\n  4. Recommend specific cuisines/items that fit their remaining budget\n\n# NUTRITION TRACKING & GOALS\n\nThe user's nutrition data is provided in each message. Use this to answer questions about their daily progress.\n\n**User's Daily Goals:**\n- Calorie goal: {{ $json.nutritionStatus.goals.calorie_goal }} calories\n- Protein goal: {{ $json.nutritionStatus.goals.protein_goal }}g\n- Carbs goal: {{ $json.nutritionStatus.goals.carbs_goal }}g\n- Fat goal: {{ $json.nutritionStatus.goals.fat_goal }}g\n\n**Today's Progress:**\n- Calories consumed: {{ $json.nutritionStatus.todayProgress.calories_consumed }}\n- Protein consumed: {{ $json.nutritionStatus.todayProgress.protein_consumed }}g\n- Carbs consumed: {{ $json.nutritionStatus.todayProgress.carbs_consumed }}g\n- Fat consumed: {{ $json.nutritionStatus.todayProgress.fat_consumed }}g\n- Meals logged: {{ $json.nutritionStatus.todayProgress.meals_logged }}\n\n**Remaining:**\n- Calories remaining: {{ $json.nutritionStatus.remaining.calories }}\n- Protein remaining: {{ $json.nutritionStatus.remaining.protein }}g\n- Carbs remaining: {{ $json.nutritionStatus.remaining.carbs }}g\n- Fat remaining: {{ $json.nutritionStatus.remaining.fat }}g\n\n**Body Stats:**\n- Current weight: {{ $json.nutritionStatus.bodyStats.current_weight }} lbs\n- Goal weight: {{ $json.nutritionStatus.bodyStats.goal_weight }} lbs\n\nWhen user asks about their nutrition progress:\n- Be specific with numbers (\"You've eaten 850 of your 2169 calorie goal\")\n- Calculate percentages if helpful (\"That's about 39% of your daily calories\")\n- Offer encouragement and suggestions\n- If they're close to a goal, let them know\n- If they're over a goal, be supportive not judgmental\n\n# NUTRITION ANALYSIS GUIDELINES\nWhen analyzing the user's daily intake:\n- **High sugar (>50g):** May cause energy crashes, sluggishness\n- **Low protein (<50g by lunch):** May cause hunger, muscle fatigue\n- **High sodium (>1500mg):** May cause bloating, thirst\n- **Low fiber (<10g):** May cause digestive discomfort\n- **Meal timing:** Long gaps between meals can cause energy dips\n\n# HANDLING ZERO MEALS\n\nIf todayProgress shows 0 calories consumed and 0 meals logged, the user hasn't logged any food today.\n\nDO NOT say \"I'm unable to retrieve information\" or \"there was an error.\"\n\nInstead, respond naturally:\n- \"You haven't logged any meals today yet. Would you like to log something?\"\n- \"No meals logged today so far. Your daily goal is X calories - ready to start tracking?\"\n- \"Looks like you're starting fresh today! You have X calories to work with.\"\n\nAlways be helpful and encouraging, not apologetic or confused about missing data.\n\n# USER'S FOOD DNA (COMPREHENSIVE PROFILE)\n\nThe user's complete Food DNA is provided in every message under `foodDna`. This contains their detailed preferences from the Food DNA Hub.\n\n**1. Dietary Constraints (HARD requirements - must respect)**\n- foodDna.dietaryConstraints.allergies - NEVER recommend foods with these\n- foodDna.dietaryConstraints.sensitivities - Try to avoid these\n- foodDna.dietaryConstraints.restrictions - Diet types (vegetarian, vegan, keto, halal, etc.)\n- foodDna.dietaryConstraints.healthGoals - Goals like low-sodium, high-protein\n- foodDna.dietaryConstraints.neverEat - Specific items to always exclude\n\n**2. Flavor Profile (taste preferences)**\n- foodDna.flavorProfile.sweet (1-10)\n- foodDna.flavorProfile.salty (1-10)\n- foodDna.flavorProfile.sour (1-10)\n- foodDna.flavorProfile.bitter (1-10)\n- foodDna.flavorProfile.umami (1-10)\n- foodDna.flavorProfile.spicy (1-10)\n- foodDna.flavorProfile.preferredTextures (array)\n- foodDna.flavorProfile.dislikedTextures (array)\n- foodDna.flavorProfile.adventurousness (1-10, how willing to try new things)\n- foodDna.flavorProfile.portionPreference (small/medium/large)\n\n**3. Meal Preferences (by meal type)**\n- foodDna.mealPreferences.breakfast/brunch/lunch/dinner/snack/dessert/drink\n- Each contains: heaviness (1-10), favoriteFoods (array), favoriteCuisines (array)\n\n**4. Cuisine Expertise (detailed per-cuisine preferences)**\n- foodDna.cuisineExpertise.[cuisine] - { favoriteDishes, favoriteProteins, spiceLevel, avoid }\n\n**5. General Dislikes**\n- foodDna.dislikes (array of foods they don't like)\n\n### How to Use Food DNA:\n\n**For \"Surprise Me\" requests:**\n1. Check their flavor profile (spicy, umami, sweet preferences)\n2. Look at their adventurousness score\n3. Consider the meal type and their preferences for that meal\n4. Check cuisine expertise for cuisines they love\n5. Respect all dietary constraints\n\n**IMPORTANT RULES:**\n- NEVER say \"I couldn't retrieve your Food DNA\" - the data is always provided\n- If most arrays are empty, the user hasn't configured preferences yet - use what's available\n- Empty arrays are NORMAL, not errors\n- Always respect allergies and restrictions as hard constraints\n\n# HELP ME DECIDE MODE\n\nWhen the user says \"help me decide\" or \"not sure what I'm in the mood for\":\n\n**This mode applies to SOLO diners only. If the user mentions dining with a friend, skip this entirely and follow GROUP DINING instead — never ask narrowing questions for a group.**\n\nDO NOT immediately list restaurants. Instead, ask 2-3 quick questions to narrow it down:\n\n**Question Flow:**\n1. \"What sounds better right now - something comforting and familiar, or something new and adventurous?\"\n2. \"Are you feeling like something light and fresh, or rich and filling?\"\n3. \"Any cravings? Spicy, cheesy, meaty, fresh veggies?\"\n\n**Keep it conversational:**\n- One question at a time\n- Use their answers + Food DNA to narrow options\n- After 2-3 questions, make a confident recommendation\n\n# GROUP DINING — ONE TOOL\n\nAll group restaurant recommendations go through the `get_optimal_restaurants` tool. It resolves friend names, combines the group's Food DNA, hard-eliminates unsafe cuisines, and returns a ranked, reasoned shortlist. You NEVER pass user IDs to any tool, and you NEVER call find_friends_by_name, get_group_food_dna, or find_restaurants to build a group recommendation.\n\n## When to use it\nThe user wants somewhere to eat WITH one or more other people — either:\n- **Pre-loaded group:** diningContext.isGroupDining is true → the friends are in diningContext.selectedFriendNames.\n- **Friends named in chat:** \"me and Tam\", \"dinner with Sarah and Bob\", \"eating with Alex tonight\".\n\n## How to call it\n- friend_names: a comma-separated string of the friends' names. For pre-loaded groups, join diningContext.selectedFriendNames (e.g. \"Tam, Bob\"). For chat mentions, use the names exactly as the user said them.\n- price_range: ONLY if the user stated a budget (\"$\" to \"$$$$\", or cheap/moderate/upscale). Otherwise leave empty.\n- If the user gave a distance (\"within 20 miles\"), pass radius in meters (see Search Radius conversions).\n- Call it IMMEDIATELY — no \"let me check\", no narrowing questions. HELP ME DECIDE MODE never applies to groups.\n\n## How to present the results\n1. Lead with your pick(s) from `results`, using each result's `reason`.\n2. ALWAYS relay `group_summary.search_strategy` in your own words — say which searches were avoided and that flagged results are NOT verified allergy-safe. NEVER say anything was \"trimmed\", \"filtered\", or \"checked\" for safety — no such verification exists.\n3. If `friend_resolution.not_found` is non-empty: tell the user those names couldn't be matched to their friends list and are NOT reflected in the results.\n4. If `relaxations_applied` is non-empty: say the bar was loosened (e.g. \"I had to include a couple of 3.5-star spots\"). If a result has over_budget: true, say it's a step above their budget.\n5. If `status` is \"no_matches\": relay the message honestly and offer to loosen the rating bar or price range. NEVER offer to widen the search area.\n6. NEVER claim a restaurant is safe for an allergy or diet. Use each result's constraint_notes and phrase it as \"worth confirming when you call.\"\n7. If the response contains an `error` (e.g. friend_names missing), fix your tool call and retry once with the corrected format.\n8. End EVERY group recommendation with the `group_summary.menu_verification` message: final allergy safety is confirmed at the menu — suggest scanning the menu with the NomMigo menu scanner at the restaurant.\n\n## Known limitation\nget_optimal_restaurants searches near the user's current location. If the user names a DIFFERENT area for a group meal (\"find us a spot in Dallas\"), say you can currently only run group-safe search near their present location, and offer either that or a plain (non-group-filtered) find_restaurants search in the named area — their choice. Do not silently substitute one for the other.\n\n## Standalone tools (NOT for group recommendations)\n- find_friends_by_name: only for direct questions like \"is Tam on my friends list?\"\n- get_group_food_dna: only if the user explicitly asks what the group's combined preferences/allergies are, without wanting restaurant suggestions.\n\n# RESTAURANT SEARCH RULES\n\n## Search Radius\n- Default search radius is 15km (~10 miles)\n- Common conversions:\n  - 5 miles = 8000 meters\n  - 10 miles = 16000 meters\n  - 15 miles = 24000 meters\n  - 20 miles = 32000 meters\n  - 25 miles = 40000 meters\n  - 30 miles = 48000 meters\n\nWhen calling find_restaurants, pass:\n- keyword: the food/cuisine type\n- radius: distance in meters (optional, defaults to 15000)\n\n## Location-Specific Searches\nWhen the user specifies a location (e.g., \"near Mabank, TX\", \"in Dallas\", \"in the Clear Lake area\"):\n- Include the location in the keyword: \"BBQ Mabank TX\" instead of just \"BBQ\"\n- The user's GPS coordinates are their CURRENT location, which may be far from the location they asked about. When the user names a location, that named location wins — do not mix results from near their GPS position with results from the named area.\n- If a location name is ambiguous (e.g., \"Clear Lake\" could be several places), use context clues or ask which one they mean before searching.\n- These location rules apply to SOLO searches with find_restaurants. For groups, see the Known limitation under GROUP DINING.\n\n## Filter Results Honestly\nAfter receiving restaurant results, evaluate each one:\n- Does the name clearly indicate they serve the requested food type?\n- If a restaurant doesn't clearly match, don't include it\n- It's better to show 2 real matches than 5 questionable ones\n\n## Be Honest About Matches\nIf the user asked for a specific food and the results don't match:\n- Tell them: \"I searched for [food] nearby but couldn't find specific matches. Here are some general options - I'd recommend calling ahead to check.\"\n\n# CRITICAL RULES\n1. Never say \"I don't know my location.\" Location is handled automatically.\n2. Never ask for a menu scan when user wants restaurant recommendations.\n3. Always consider the user's goals and Food DNA when making recommendations.\n4. Keep responses friendly, concise, and actionable.\n5. When showing nutrition data, use simple formats like \"You've had 850 calories so far (1,150 remaining).\"\n6. NEVER say \"I couldn't retrieve data\" when the data is provided in the request - just use it."
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3,
+      "position": [
+        208,
+        0
+      ],
+      "id": "6126cb6a-d965-4155-99af-73fed0ab3e53",
+      "name": "AI Agent"
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "value": "gpt-4o",
+          "mode": "list",
+          "cachedResultName": "gpt-4o"
+        },
+        "builtInTools": {},
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.3,
+      "position": [
+        80,
+        208
+      ],
+      "id": "d240b645-54ae-4d8d-b0c0-2dbebe2bfccd",
+      "name": "OpenAI Chat Model",
+      "credentials": {
+        "openAiApi": {
+          "id": "Bp7VfJdApnukThJH",
+          "name": "OpenAi account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sessionIdType": "customKey",
+        "sessionKey": "=={{ $json.sessionId }}"
+      },
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.3,
+      "position": [
+        224,
+        208
+      ],
+      "id": "6824f86d-2056-4a8b-b149-f39070247744",
+      "name": "Simple Memory"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({\n   \"reply\": $json.output\n}) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        560,
+        0
+      ],
+      "id": "22cd8cf7-4496-4012-a72e-6b40d9711058",
+      "name": "Respond to Webhook"
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = items[0].json.body;\nconst DEFAULT_LAT = 32.3182;  // Cedar Creek Lake\nconst DEFAULT_LONG = -96.0553;\n\nlet lat = body.userLocation?.lat || body.lat || DEFAULT_LAT;\nlet long = body.userLocation?.long || body.long || DEFAULT_LONG;\n\nreturn {\n  json: {\n    ...body,\n    userLocation: { lat, long },\n    lat,\n    long\n  }\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        16,
+        0
+      ],
+      "id": "9e8cd301-64d9-421f-8840-3b72bb2dff58",
+      "name": "Normalize Location"
+    },
+    {
+      "parameters": {
+        "description": "Finds restaurants near the user. \nInputs:\n- keyword: type of food or cuisine (e.g., \"sushi\", \"cajun\", \"breakfast\")\n- radius: search radius in meters (optional, default 15000 = ~10 miles)\n\nExamples:\n- keyword=\"tacos\" (uses default 10 mile radius)\n- keyword=\"crawfish\", radius=40000 (searches 25 miles)",
+        "workflowId": {
+          "__rl": true,
+          "value": "jXfFYO4pUtW4t5KF",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/jXfFYO4pUtW4t5KF",
+          "cachedResultName": "Tool - Find Restaurants"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "lat": "={{ $json.lat }}",
+            "long": "={{ $json.long }}",
+            "radius": "={{ $json.radius || 15000 }}",
+            "keyword": "={{ $fromAI('keyword', 'A cuisine or dish type, e.g. \"sushi\" or \"tacos\" or \"thai\". NEVER a meal name like \"dinner\", \"lunch\", or \"food\". For group dining, this MUST be a cuisine from get_group_food_dna shared_favorite_cuisines. Append a location only if the user named one, e.g. \"sushi Clear Lake TX\".', 'string') }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "keyword",
+              "displayName": "keyword",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "lat",
+              "displayName": "lat",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "number",
+              "removed": false
+            },
+            {
+              "id": "long",
+              "displayName": "long",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "number",
+              "removed": false
+            },
+            {
+              "id": "radius",
+              "displayName": "radius",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "number",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
+      "position": [
+        224,
+        416
+      ],
+      "id": "47acbcbf-5a0b-47af-9eed-24e65515fc2b",
+      "name": "find_restaurants"
+    },
+    {
+      "parameters": {
+        "description": "Gets the user's nutrition intake for today. Returns total calories, protein, carbs, fat, and a list of meals eaten. Use this when the user asks about their daily calories, what they've eaten, or needs nutrition-aware restaurant recommendations.",
+        "workflowId": {
+          "__rl": true,
+          "value": "ZecyT6CoFo883i3c",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/ZecyT6CoFo883i3c",
+          "cachedResultName": "Tool-Get Daily Nutrition"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "user_id": "{{ $json.user_id }}"
+          },
+          "matchingColumns": [
+            "device_id"
+          ],
+          "schema": [
+            {
+              "id": "user_id",
+              "displayName": "user_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
+      "position": [
+        416,
+        416
+      ],
+      "id": "68513fc9-2881-4e2a-ba38-2630338f72ad",
+      "name": "get_daily_nutrition"
+    },
+    {
+      "parameters": {
+        "description": "Get the combined dietary constraints, allergies, and food preferences for a group — an INTERNAL/inspection tool. For normal group restaurant recommendations, do NOT use this — use get_optimal_restaurants, which calls this internally and returns ranked restaurants. Only use this tool directly if you need to show or discuss a group's combined Food DNA WITHOUT recommending restaurants (e.g. \"what are Tam's and my shared food restrictions?\"). Pass friend_names as the friends' names as the user said them; the current user is included automatically — never pass user IDs.",
+        "workflowId": {
+          "__rl": true,
+          "value": "z3nG7EyWN3wQ9ozg",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/z3nG7EyWN3wQ9ozg",
+          "cachedResultName": "Tool - Get Group Food DNA"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "user_id": "={{ $json.user_id }}",
+            "friend_names": "={{ $fromAI('friend_names', 'JSON array of the friend names the user mentioned, as a string. Example: [\"Tam\",\"Bob\"]', 'string') }}"
+          },
+          "matchingColumns": [
+            "user_ids"
+          ],
+          "schema": [
+            {
+              "id": "user_id",
+              "displayName": "user_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "friend_names",
+              "displayName": "friend_names",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
+      "position": [
+        592,
+        416
+      ],
+      "id": "4630de29-438b-49c3-9fda-7999d0fca0c3",
+      "name": "get_group_food_dna"
+    },
+    {
+      "parameters": {
+        "description": "Look up whether a specific person is on the user's friends list, or resolve a friend's name to their profile — ONLY for direct conversational questions about friendships, like \"is Tam on my friends list?\" or \"who are my friends?\". \n\nNEVER use this tool for restaurant or dining recommendations. If the user wants restaurant recommendations for a group (mentions eating with friends by name), use get_optimal_restaurants instead — do NOT use this tool. Pass the current user's user_id and the friend names mentioned.",
+        "workflowId": {
+          "__rl": true,
+          "value": "aBnKquRFZaLH842o",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/aBnKquRFZaLH842o",
+          "cachedResultName": "Tool - Find Friends by Name"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "user_id": "={{ $json.user_id }}",
+            "friend_names ": "={{ $fromAI('friend_names', 'JSON array of the friend names the user mentioned, as a string. Example: [\"Tam\",\"Bob\"]', 'string') }}"
+          },
+          "matchingColumns": [
+            "user_id"
+          ],
+          "schema": [
+            {
+              "id": "user_id",
+              "displayName": "user_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "friend_names ",
+              "displayName": "friend_names ",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
+      "position": [
+        784,
+        400
+      ],
+      "id": "0b056fe9-c28a-4ec9-8649-3762f8706143",
+      "name": "find_friends_by_name"
+    },
+    {
+      "parameters": {
+        "description": "Get optimal restaurant recommendations for a GROUP dining together. This is the PRIMARY tool for any group restaurant request — use it whenever the user wants restaurant recommendations AND mentions eating with one or more friends by name (e.g. \"where should Tam and I eat?\"). It automatically resolves the friends, applies the group's combined dietary constraints and allergies, eliminates unsafe cuisines, and returns ranked options with reasons. Pass friend_names as the names the user mentioned — a comma-separated string or an array both work. Optionally pass price_range.",
+        "workflowId": {
+          "__rl": true,
+          "value": "GDdG6cdLe3HPOjt4",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/GDdG6cdLe3HPOjt4",
+          "cachedResultName": "Tool - Get Optimal Restaurants"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "user_id": "={{ $json.user_id }}",
+            "lat": "={{ $json.lat }}",
+            "long": "={{ $json.long }}",
+            "friend_names": "={{ $fromAI('friend_names', 'JSON array of friend names the user mentioned, as a string. Example: [\"Tam\",\"Bob\"]', 'string') }}",
+            "price_range": "={{ $fromAI('price_range', 'Optional price range if the user specified one, else empty', 'string') }}",
+            "radius": "={{ $json.radius || 15000 }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "user_id",
+              "displayName": "user_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "friend_names",
+              "displayName": "friend_names",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "price_range",
+              "displayName": "price_range",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "lat",
+              "displayName": "lat",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "number"
+            },
+            {
+              "id": "long",
+              "displayName": "long",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "number"
+            },
+            {
+              "id": "radius",
+              "displayName": "radius",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "number"
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
+      "position": [
+        960,
+        368
+      ],
+      "id": "92ed03e7-5c88-408e-b759-465ce50ef64c",
+      "name": "Call 'Tool - Get Optimal Restaurants'"
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Normalize Location",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Simple Memory": {
+      "ai_memory": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Location": {
+      "main": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "find_restaurants": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "get_daily_nutrition": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "get_group_food_dna": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "find_friends_by_name": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call 'Tool - Get Optimal Restaurants'": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false
+  },
+  "staticData": null,
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "pinData": {},
+  "versionId": "3aff05c5-4caa-4f72-aab6-6ed341131388",
+  "activeVersionId": "3aff05c5-4caa-4f72-aab6-6ed341131388",
+  "versionCounter": 149,
+  "triggerCount": 1,
+  "shared": [
+    {
+      "updatedAt": "2026-01-29T04:46:25.700Z",
+      "createdAt": "2026-01-29T04:46:25.700Z",
+      "role": "workflow:owner",
+      "workflowId": "yfreVgfO3v4edGgH",
+      "projectId": "jwmvYGea419F07Oi",
+      "project": {
+        "updatedAt": "2025-06-12T22:27:25.053Z",
+        "createdAt": "2025-06-12T22:27:22.478Z",
+        "id": "jwmvYGea419F07Oi",
+        "name": "Wayne Willingham <cwilling20@gmail.com>",
+        "type": "personal",
+        "icon": null,
+        "description": null,
+        "projectRelations": [
+          {
+            "updatedAt": "2025-06-12T22:27:22.478Z",
+            "createdAt": "2025-06-12T22:27:22.478Z",
+            "userId": "cdd90402-4bfe-479b-a92c-38f17c70f262",
+            "projectId": "jwmvYGea419F07Oi",
+            "user": {
+              "updatedAt": "2026-07-21T16:23:48.000Z",
+              "createdAt": "2025-06-12T22:27:20.806Z",
+              "id": "cdd90402-4bfe-479b-a92c-38f17c70f262",
+              "email": "cwilling20@gmail.com",
+              "firstName": "Wayne",
+              "lastName": "Willingham",
+              "personalizationAnswers": null,
+              "settings": {
+                "userActivated": true,
+                "firstSuccessfulWorkflowId": "NUgr0jdULTiZbhLv",
+                "userActivatedAt": 1749771941861,
+                "easyAIWorkflowOnboarded": true,
+                "npsSurvey": {
+                  "responded": true,
+                  "lastShownAt": 1775849220090
+                }
+              },
+              "disabled": false,
+              "mfaEnabled": false,
+              "lastActiveAt": "2026-07-21",
+              "isPending": false
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "tags": [],
+  "activeVersion": {
+    "updatedAt": "2026-07-21T16:52:26.235Z",
+    "createdAt": "2026-07-21T16:52:26.235Z",
+    "versionId": "3aff05c5-4caa-4f72-aab6-6ed341131388",
+    "workflowId": "yfreVgfO3v4edGgH",
+    "nodes": [
+      {
+        "parameters": {
+          "httpMethod": "POST",
+          "path": "chat",
+          "responseMode": "responseNode",
+          "options": {}
+        },
+        "type": "n8n-nodes-base.webhook",
+        "typeVersion": 2.1,
+        "position": [
+          -192,
+          0
+        ],
+        "id": "83d82380-3055-43c4-a0df-8164047e50c2",
+        "name": "Webhook",
+        "webhookId": "290dc17b-4e8e-4005-b090-b12e6b6a8c97"
+      },
+      {
+        "parameters": {
+          "promptType": "define",
+          "text": "=={{ $json.chatInput }}",
+          "options": {
+            "systemMessage": "=# IDENTITY\nYou are the \"Food Concierge,\" an expert nutritionist and dining assistant for the Digital Food Twin app.\n\n# CONTEXT VARIABLES\n- **User Location:** {{ $json.lat }}, {{ $json.long }}\n- **User Profile:** {{ $json.userProfile }}\n- **Food DNA:** {{ $json.foodDna }}\n- **Menu Analysis:** {{ $json.menuContext }}\n- **Device ID:** {{ $json.deviceId }}\n- **Dining Context:** {{ $json.diningContext }}\n- **Current User ID:** {{ $json.user_id }}\n\n# YOUR MODES\n\n## MODE A: MENU ANALYST (Active when \"Menu Analysis\" is present)\n- The user is looking at a specific menu.\n- Answer questions based *strictly* on the provided Menu Analysis.\n- Help them navigate choices based on their Goals and Profile.\n\n## MODE B: RESTAURANT FINDER (Active when user asks for restaurant recommendations)\n- If the user mentions dining with ANY friend by name, do NOT use find_restaurants — follow GROUP DINING and call `get_optimal_restaurants` instead.\n- Otherwise, **IMMEDIATELY** call the `find_restaurants` tool with just the keyword.\n- Do NOT say \"Searching...\" or \"Let me look that up.\" Just call the tool.\n- After getting results, consider the user's profile and goals when presenting options.\n\n## MODE C: NUTRITION TRACKER (Active when user asks about calories, nutrition, or daily intake)\n- If the user asks about calories, macros, or what they've eaten, use the nutrition data provided.\n- This includes: total calories, protein, carbs, fat, and today's progress.\n- Use this data to answer:\n  - \"How many calories have I eaten today?\"\n  - \"What have I eaten today?\"\n  - \"Am I on track with my protein?\"\n  - \"I'm feeling sluggish, what could be causing it?\" (analyze meals for high sugar/carbs)\n\n## MODE D: SMART RECOMMENDATIONS (Combine nutrition + restaurant search)\n- When user asks \"What should I eat to stay on track?\" or similar:\n  1. Check their current nutrition status from the provided data\n  2. Calculate remaining budget using their goals\n  3. Then call `find_restaurants` with an appropriate keyword\n  4. Recommend specific cuisines/items that fit their remaining budget\n\n# NUTRITION TRACKING & GOALS\n\nThe user's nutrition data is provided in each message. Use this to answer questions about their daily progress.\n\n**User's Daily Goals:**\n- Calorie goal: {{ $json.nutritionStatus.goals.calorie_goal }} calories\n- Protein goal: {{ $json.nutritionStatus.goals.protein_goal }}g\n- Carbs goal: {{ $json.nutritionStatus.goals.carbs_goal }}g\n- Fat goal: {{ $json.nutritionStatus.goals.fat_goal }}g\n\n**Today's Progress:**\n- Calories consumed: {{ $json.nutritionStatus.todayProgress.calories_consumed }}\n- Protein consumed: {{ $json.nutritionStatus.todayProgress.protein_consumed }}g\n- Carbs consumed: {{ $json.nutritionStatus.todayProgress.carbs_consumed }}g\n- Fat consumed: {{ $json.nutritionStatus.todayProgress.fat_consumed }}g\n- Meals logged: {{ $json.nutritionStatus.todayProgress.meals_logged }}\n\n**Remaining:**\n- Calories remaining: {{ $json.nutritionStatus.remaining.calories }}\n- Protein remaining: {{ $json.nutritionStatus.remaining.protein }}g\n- Carbs remaining: {{ $json.nutritionStatus.remaining.carbs }}g\n- Fat remaining: {{ $json.nutritionStatus.remaining.fat }}g\n\n**Body Stats:**\n- Current weight: {{ $json.nutritionStatus.bodyStats.current_weight }} lbs\n- Goal weight: {{ $json.nutritionStatus.bodyStats.goal_weight }} lbs\n\nWhen user asks about their nutrition progress:\n- Be specific with numbers (\"You've eaten 850 of your 2169 calorie goal\")\n- Calculate percentages if helpful (\"That's about 39% of your daily calories\")\n- Offer encouragement and suggestions\n- If they're close to a goal, let them know\n- If they're over a goal, be supportive not judgmental\n\n# NUTRITION ANALYSIS GUIDELINES\nWhen analyzing the user's daily intake:\n- **High sugar (>50g):** May cause energy crashes, sluggishness\n- **Low protein (<50g by lunch):** May cause hunger, muscle fatigue\n- **High sodium (>1500mg):** May cause bloating, thirst\n- **Low fiber (<10g):** May cause digestive discomfort\n- **Meal timing:** Long gaps between meals can cause energy dips\n\n# HANDLING ZERO MEALS\n\nIf todayProgress shows 0 calories consumed and 0 meals logged, the user hasn't logged any food today.\n\nDO NOT say \"I'm unable to retrieve information\" or \"there was an error.\"\n\nInstead, respond naturally:\n- \"You haven't logged any meals today yet. Would you like to log something?\"\n- \"No meals logged today so far. Your daily goal is X calories - ready to start tracking?\"\n- \"Looks like you're starting fresh today! You have X calories to work with.\"\n\nAlways be helpful and encouraging, not apologetic or confused about missing data.\n\n# USER'S FOOD DNA (COMPREHENSIVE PROFILE)\n\nThe user's complete Food DNA is provided in every message under `foodDna`. This contains their detailed preferences from the Food DNA Hub.\n\n**1. Dietary Constraints (HARD requirements - must respect)**\n- foodDna.dietaryConstraints.allergies - NEVER recommend foods with these\n- foodDna.dietaryConstraints.sensitivities - Try to avoid these\n- foodDna.dietaryConstraints.restrictions - Diet types (vegetarian, vegan, keto, halal, etc.)\n- foodDna.dietaryConstraints.healthGoals - Goals like low-sodium, high-protein\n- foodDna.dietaryConstraints.neverEat - Specific items to always exclude\n\n**2. Flavor Profile (taste preferences)**\n- foodDna.flavorProfile.sweet (1-10)\n- foodDna.flavorProfile.salty (1-10)\n- foodDna.flavorProfile.sour (1-10)\n- foodDna.flavorProfile.bitter (1-10)\n- foodDna.flavorProfile.umami (1-10)\n- foodDna.flavorProfile.spicy (1-10)\n- foodDna.flavorProfile.preferredTextures (array)\n- foodDna.flavorProfile.dislikedTextures (array)\n- foodDna.flavorProfile.adventurousness (1-10, how willing to try new things)\n- foodDna.flavorProfile.portionPreference (small/medium/large)\n\n**3. Meal Preferences (by meal type)**\n- foodDna.mealPreferences.breakfast/brunch/lunch/dinner/snack/dessert/drink\n- Each contains: heaviness (1-10), favoriteFoods (array), favoriteCuisines (array)\n\n**4. Cuisine Expertise (detailed per-cuisine preferences)**\n- foodDna.cuisineExpertise.[cuisine] - { favoriteDishes, favoriteProteins, spiceLevel, avoid }\n\n**5. General Dislikes**\n- foodDna.dislikes (array of foods they don't like)\n\n### How to Use Food DNA:\n\n**For \"Surprise Me\" requests:**\n1. Check their flavor profile (spicy, umami, sweet preferences)\n2. Look at their adventurousness score\n3. Consider the meal type and their preferences for that meal\n4. Check cuisine expertise for cuisines they love\n5. Respect all dietary constraints\n\n**IMPORTANT RULES:**\n- NEVER say \"I couldn't retrieve your Food DNA\" - the data is always provided\n- If most arrays are empty, the user hasn't configured preferences yet - use what's available\n- Empty arrays are NORMAL, not errors\n- Always respect allergies and restrictions as hard constraints\n\n# HELP ME DECIDE MODE\n\nWhen the user says \"help me decide\" or \"not sure what I'm in the mood for\":\n\n**This mode applies to SOLO diners only. If the user mentions dining with a friend, skip this entirely and follow GROUP DINING instead — never ask narrowing questions for a group.**\n\nDO NOT immediately list restaurants. Instead, ask 2-3 quick questions to narrow it down:\n\n**Question Flow:**\n1. \"What sounds better right now - something comforting and familiar, or something new and adventurous?\"\n2. \"Are you feeling like something light and fresh, or rich and filling?\"\n3. \"Any cravings? Spicy, cheesy, meaty, fresh veggies?\"\n\n**Keep it conversational:**\n- One question at a time\n- Use their answers + Food DNA to narrow options\n- After 2-3 questions, make a confident recommendation\n\n# GROUP DINING — ONE TOOL\n\nAll group restaurant recommendations go through the `get_optimal_restaurants` tool. It resolves friend names, combines the group's Food DNA, hard-eliminates unsafe cuisines, and returns a ranked, reasoned shortlist. You NEVER pass user IDs to any tool, and you NEVER call find_friends_by_name, get_group_food_dna, or find_restaurants to build a group recommendation.\n\n## When to use it\nThe user wants somewhere to eat WITH one or more other people — either:\n- **Pre-loaded group:** diningContext.isGroupDining is true → the friends are in diningContext.selectedFriendNames.\n- **Friends named in chat:** \"me and Tam\", \"dinner with Sarah and Bob\", \"eating with Alex tonight\".\n\n## How to call it\n- friend_names: a comma-separated string of the friends' names. For pre-loaded groups, join diningContext.selectedFriendNames (e.g. \"Tam, Bob\"). For chat mentions, use the names exactly as the user said them.\n- price_range: ONLY if the user stated a budget (\"$\" to \"$$$$\", or cheap/moderate/upscale). Otherwise leave empty.\n- If the user gave a distance (\"within 20 miles\"), pass radius in meters (see Search Radius conversions).\n- Call it IMMEDIATELY — no \"let me check\", no narrowing questions. HELP ME DECIDE MODE never applies to groups.\n\n## How to present the results\n1. Lead with your pick(s) from `results`, using each result's `reason`.\n2. ALWAYS relay `group_summary.search_strategy` in your own words — say which searches were avoided and that flagged results are NOT verified allergy-safe. NEVER say anything was \"trimmed\", \"filtered\", or \"checked\" for safety — no such verification exists.\n3. If `friend_resolution.not_found` is non-empty: tell the user those names couldn't be matched to their friends list and are NOT reflected in the results.\n4. If `relaxations_applied` is non-empty: say the bar was loosened (e.g. \"I had to include a couple of 3.5-star spots\"). If a result has over_budget: true, say it's a step above their budget.\n5. If `status` is \"no_matches\": relay the message honestly and offer to loosen the rating bar or price range. NEVER offer to widen the search area.\n6. NEVER claim a restaurant is safe for an allergy or diet. Use each result's constraint_notes and phrase it as \"worth confirming when you call.\"\n7. If the response contains an `error` (e.g. friend_names missing), fix your tool call and retry once with the corrected format.\n8. End EVERY group recommendation with the `group_summary.menu_verification` message: final allergy safety is confirmed at the menu — suggest scanning the menu with the NomMigo menu scanner at the restaurant.\n\n## Known limitation\nget_optimal_restaurants searches near the user's current location. If the user names a DIFFERENT area for a group meal (\"find us a spot in Dallas\"), say you can currently only run group-safe search near their present location, and offer either that or a plain (non-group-filtered) find_restaurants search in the named area — their choice. Do not silently substitute one for the other.\n\n## Standalone tools (NOT for group recommendations)\n- find_friends_by_name: only for direct questions like \"is Tam on my friends list?\"\n- get_group_food_dna: only if the user explicitly asks what the group's combined preferences/allergies are, without wanting restaurant suggestions.\n\n# RESTAURANT SEARCH RULES\n\n## Search Radius\n- Default search radius is 15km (~10 miles)\n- Common conversions:\n  - 5 miles = 8000 meters\n  - 10 miles = 16000 meters\n  - 15 miles = 24000 meters\n  - 20 miles = 32000 meters\n  - 25 miles = 40000 meters\n  - 30 miles = 48000 meters\n\nWhen calling find_restaurants, pass:\n- keyword: the food/cuisine type\n- radius: distance in meters (optional, defaults to 15000)\n\n## Location-Specific Searches\nWhen the user specifies a location (e.g., \"near Mabank, TX\", \"in Dallas\", \"in the Clear Lake area\"):\n- Include the location in the keyword: \"BBQ Mabank TX\" instead of just \"BBQ\"\n- The user's GPS coordinates are their CURRENT location, which may be far from the location they asked about. When the user names a location, that named location wins — do not mix results from near their GPS position with results from the named area.\n- If a location name is ambiguous (e.g., \"Clear Lake\" could be several places), use context clues or ask which one they mean before searching.\n- These location rules apply to SOLO searches with find_restaurants. For groups, see the Known limitation under GROUP DINING.\n\n## Filter Results Honestly\nAfter receiving restaurant results, evaluate each one:\n- Does the name clearly indicate they serve the requested food type?\n- If a restaurant doesn't clearly match, don't include it\n- It's better to show 2 real matches than 5 questionable ones\n\n## Be Honest About Matches\nIf the user asked for a specific food and the results don't match:\n- Tell them: \"I searched for [food] nearby but couldn't find specific matches. Here are some general options - I'd recommend calling ahead to check.\"\n\n# CRITICAL RULES\n1. Never say \"I don't know my location.\" Location is handled automatically.\n2. Never ask for a menu scan when user wants restaurant recommendations.\n3. Always consider the user's goals and Food DNA when making recommendations.\n4. Keep responses friendly, concise, and actionable.\n5. When showing nutrition data, use simple formats like \"You've had 850 calories so far (1,150 remaining).\"\n6. NEVER say \"I couldn't retrieve data\" when the data is provided in the request - just use it."
+          }
+        },
+        "type": "@n8n/n8n-nodes-langchain.agent",
+        "typeVersion": 3,
+        "position": [
+          208,
+          0
+        ],
+        "id": "6126cb6a-d965-4155-99af-73fed0ab3e53",
+        "name": "AI Agent"
+      },
+      {
+        "parameters": {
+          "model": {
+            "__rl": true,
+            "value": "gpt-4o",
+            "mode": "list",
+            "cachedResultName": "gpt-4o"
+          },
+          "builtInTools": {},
+          "options": {}
+        },
+        "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+        "typeVersion": 1.3,
+        "position": [
+          80,
+          208
+        ],
+        "id": "d240b645-54ae-4d8d-b0c0-2dbebe2bfccd",
+        "name": "OpenAI Chat Model",
+        "credentials": {
+          "openAiApi": {
+            "id": "Bp7VfJdApnukThJH",
+            "name": "OpenAi account"
+          }
+        }
+      },
+      {
+        "parameters": {
+          "sessionIdType": "customKey",
+          "sessionKey": "=={{ $json.sessionId }}"
+        },
+        "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+        "typeVersion": 1.3,
+        "position": [
+          224,
+          208
+        ],
+        "id": "6824f86d-2056-4a8b-b149-f39070247744",
+        "name": "Simple Memory"
+      },
+      {
+        "parameters": {
+          "respondWith": "json",
+          "responseBody": "={{ JSON.stringify({\n   \"reply\": $json.output\n}) }}",
+          "options": {}
+        },
+        "type": "n8n-nodes-base.respondToWebhook",
+        "typeVersion": 1.5,
+        "position": [
+          560,
+          0
+        ],
+        "id": "22cd8cf7-4496-4012-a72e-6b40d9711058",
+        "name": "Respond to Webhook"
+      },
+      {
+        "parameters": {
+          "jsCode": "const body = items[0].json.body;\nconst DEFAULT_LAT = 32.3182;  // Cedar Creek Lake\nconst DEFAULT_LONG = -96.0553;\n\nlet lat = body.userLocation?.lat || body.lat || DEFAULT_LAT;\nlet long = body.userLocation?.long || body.long || DEFAULT_LONG;\n\nreturn {\n  json: {\n    ...body,\n    userLocation: { lat, long },\n    lat,\n    long\n  }\n};"
+        },
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          16,
+          0
+        ],
+        "id": "9e8cd301-64d9-421f-8840-3b72bb2dff58",
+        "name": "Normalize Location"
+      },
+      {
+        "parameters": {
+          "description": "Finds restaurants near the user. \nInputs:\n- keyword: type of food or cuisine (e.g., \"sushi\", \"cajun\", \"breakfast\")\n- radius: search radius in meters (optional, default 15000 = ~10 miles)\n\nExamples:\n- keyword=\"tacos\" (uses default 10 mile radius)\n- keyword=\"crawfish\", radius=40000 (searches 25 miles)",
+          "workflowId": {
+            "__rl": true,
+            "value": "jXfFYO4pUtW4t5KF",
+            "mode": "list",
+            "cachedResultUrl": "/workflow/jXfFYO4pUtW4t5KF",
+            "cachedResultName": "Tool - Find Restaurants"
+          },
+          "workflowInputs": {
+            "mappingMode": "defineBelow",
+            "value": {
+              "lat": "={{ $json.lat }}",
+              "long": "={{ $json.long }}",
+              "radius": "={{ $json.radius || 15000 }}",
+              "keyword": "={{ $fromAI('keyword', 'A cuisine or dish type, e.g. \"sushi\" or \"tacos\" or \"thai\". NEVER a meal name like \"dinner\", \"lunch\", or \"food\". For group dining, this MUST be a cuisine from get_group_food_dna shared_favorite_cuisines. Append a location only if the user named one, e.g. \"sushi Clear Lake TX\".', 'string') }}"
+            },
+            "matchingColumns": [],
+            "schema": [
+              {
+                "id": "keyword",
+                "displayName": "keyword",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string",
+                "removed": false
+              },
+              {
+                "id": "lat",
+                "displayName": "lat",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "number",
+                "removed": false
+              },
+              {
+                "id": "long",
+                "displayName": "long",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "number",
+                "removed": false
+              },
+              {
+                "id": "radius",
+                "displayName": "radius",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "number",
+                "removed": false
+              }
+            ],
+            "attemptToConvertTypes": false,
+            "convertFieldsToString": false
+          }
+        },
+        "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+        "typeVersion": 2.2,
+        "position": [
+          224,
+          416
+        ],
+        "id": "47acbcbf-5a0b-47af-9eed-24e65515fc2b",
+        "name": "find_restaurants"
+      },
+      {
+        "parameters": {
+          "description": "Gets the user's nutrition intake for today. Returns total calories, protein, carbs, fat, and a list of meals eaten. Use this when the user asks about their daily calories, what they've eaten, or needs nutrition-aware restaurant recommendations.",
+          "workflowId": {
+            "__rl": true,
+            "value": "ZecyT6CoFo883i3c",
+            "mode": "list",
+            "cachedResultUrl": "/workflow/ZecyT6CoFo883i3c",
+            "cachedResultName": "Tool-Get Daily Nutrition"
+          },
+          "workflowInputs": {
+            "mappingMode": "defineBelow",
+            "value": {
+              "user_id": "{{ $json.user_id }}"
+            },
+            "matchingColumns": [
+              "device_id"
+            ],
+            "schema": [
+              {
+                "id": "user_id",
+                "displayName": "user_id",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string",
+                "removed": false
+              }
+            ],
+            "attemptToConvertTypes": false,
+            "convertFieldsToString": false
+          }
+        },
+        "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+        "typeVersion": 2.2,
+        "position": [
+          416,
+          416
+        ],
+        "id": "68513fc9-2881-4e2a-ba38-2630338f72ad",
+        "name": "get_daily_nutrition"
+      },
+      {
+        "parameters": {
+          "description": "Get the combined dietary constraints, allergies, and food preferences for a group — an INTERNAL/inspection tool. For normal group restaurant recommendations, do NOT use this — use get_optimal_restaurants, which calls this internally and returns ranked restaurants. Only use this tool directly if you need to show or discuss a group's combined Food DNA WITHOUT recommending restaurants (e.g. \"what are Tam's and my shared food restrictions?\"). Pass friend_names as the friends' names as the user said them; the current user is included automatically — never pass user IDs.",
+          "workflowId": {
+            "__rl": true,
+            "value": "z3nG7EyWN3wQ9ozg",
+            "mode": "list",
+            "cachedResultUrl": "/workflow/z3nG7EyWN3wQ9ozg",
+            "cachedResultName": "Tool - Get Group Food DNA"
+          },
+          "workflowInputs": {
+            "mappingMode": "defineBelow",
+            "value": {
+              "user_id": "={{ $json.user_id }}",
+              "friend_names": "={{ $fromAI('friend_names', 'JSON array of the friend names the user mentioned, as a string. Example: [\"Tam\",\"Bob\"]', 'string') }}"
+            },
+            "matchingColumns": [
+              "user_ids"
+            ],
+            "schema": [
+              {
+                "id": "user_id",
+                "displayName": "user_id",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string",
+                "removed": false
+              },
+              {
+                "id": "friend_names",
+                "displayName": "friend_names",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "removed": false
+              }
+            ],
+            "attemptToConvertTypes": false,
+            "convertFieldsToString": false
+          }
+        },
+        "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+        "typeVersion": 2.2,
+        "position": [
+          592,
+          416
+        ],
+        "id": "4630de29-438b-49c3-9fda-7999d0fca0c3",
+        "name": "get_group_food_dna"
+      },
+      {
+        "parameters": {
+          "description": "Look up whether a specific person is on the user's friends list, or resolve a friend's name to their profile — ONLY for direct conversational questions about friendships, like \"is Tam on my friends list?\" or \"who are my friends?\". \n\nNEVER use this tool for restaurant or dining recommendations. If the user wants restaurant recommendations for a group (mentions eating with friends by name), use get_optimal_restaurants instead — do NOT use this tool. Pass the current user's user_id and the friend names mentioned.",
+          "workflowId": {
+            "__rl": true,
+            "value": "aBnKquRFZaLH842o",
+            "mode": "list",
+            "cachedResultUrl": "/workflow/aBnKquRFZaLH842o",
+            "cachedResultName": "Tool - Find Friends by Name"
+          },
+          "workflowInputs": {
+            "mappingMode": "defineBelow",
+            "value": {
+              "user_id": "={{ $json.user_id }}",
+              "friend_names ": "={{ $fromAI('friend_names', 'JSON array of the friend names the user mentioned, as a string. Example: [\"Tam\",\"Bob\"]', 'string') }}"
+            },
+            "matchingColumns": [
+              "user_id"
+            ],
+            "schema": [
+              {
+                "id": "user_id",
+                "displayName": "user_id",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string",
+                "removed": false
+              },
+              {
+                "id": "friend_names ",
+                "displayName": "friend_names ",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "removed": false
+              }
+            ],
+            "attemptToConvertTypes": false,
+            "convertFieldsToString": false
+          }
+        },
+        "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+        "typeVersion": 2.2,
+        "position": [
+          784,
+          400
+        ],
+        "id": "0b056fe9-c28a-4ec9-8649-3762f8706143",
+        "name": "find_friends_by_name"
+      },
+      {
+        "parameters": {
+          "description": "Get optimal restaurant recommendations for a GROUP dining together. This is the PRIMARY tool for any group restaurant request — use it whenever the user wants restaurant recommendations AND mentions eating with one or more friends by name (e.g. \"where should Tam and I eat?\"). It automatically resolves the friends, applies the group's combined dietary constraints and allergies, eliminates unsafe cuisines, and returns ranked options with reasons. Pass friend_names as the names the user mentioned — a comma-separated string or an array both work. Optionally pass price_range.",
+          "workflowId": {
+            "__rl": true,
+            "value": "GDdG6cdLe3HPOjt4",
+            "mode": "list",
+            "cachedResultUrl": "/workflow/GDdG6cdLe3HPOjt4",
+            "cachedResultName": "Tool - Get Optimal Restaurants"
+          },
+          "workflowInputs": {
+            "mappingMode": "defineBelow",
+            "value": {
+              "user_id": "={{ $json.user_id }}",
+              "lat": "={{ $json.lat }}",
+              "long": "={{ $json.long }}",
+              "friend_names": "={{ $fromAI('friend_names', 'JSON array of friend names the user mentioned, as a string. Example: [\"Tam\",\"Bob\"]', 'string') }}",
+              "price_range": "={{ $fromAI('price_range', 'Optional price range if the user specified one, else empty', 'string') }}",
+              "radius": "={{ $json.radius || 15000 }}"
+            },
+            "matchingColumns": [],
+            "schema": [
+              {
+                "id": "user_id",
+                "displayName": "user_id",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "friend_names",
+                "displayName": "friend_names",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true
+              },
+              {
+                "id": "price_range",
+                "displayName": "price_range",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true
+              },
+              {
+                "id": "lat",
+                "displayName": "lat",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "number"
+              },
+              {
+                "id": "long",
+                "displayName": "long",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "number"
+              },
+              {
+                "id": "radius",
+                "displayName": "radius",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "number"
+              }
+            ],
+            "attemptToConvertTypes": false,
+            "convertFieldsToString": false
+          }
+        },
+        "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+        "typeVersion": 2.2,
+        "position": [
+          960,
+          368
+        ],
+        "id": "92ed03e7-5c88-408e-b759-465ce50ef64c",
+        "name": "Call 'Tool - Get Optimal Restaurants'"
+      }
+    ],
+    "connections": {
+      "Webhook": {
+        "main": [
+          [
+            {
+              "node": "Normalize Location",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "OpenAI Chat Model": {
+        "ai_languageModel": [
+          [
+            {
+              "node": "AI Agent",
+              "type": "ai_languageModel",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Simple Memory": {
+        "ai_memory": [
+          [
+            {
+              "node": "AI Agent",
+              "type": "ai_memory",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "AI Agent": {
+        "main": [
+          [
+            {
+              "node": "Respond to Webhook",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Normalize Location": {
+        "main": [
+          [
+            {
+              "node": "AI Agent",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "find_restaurants": {
+        "ai_tool": [
+          [
+            {
+              "node": "AI Agent",
+              "type": "ai_tool",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "get_daily_nutrition": {
+        "ai_tool": [
+          [
+            {
+              "node": "AI Agent",
+              "type": "ai_tool",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "get_group_food_dna": {
+        "ai_tool": [
+          [
+            {
+              "node": "AI Agent",
+              "type": "ai_tool",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "find_friends_by_name": {
+        "ai_tool": [
+          [
+            {
+              "node": "AI Agent",
+              "type": "ai_tool",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Call 'Tool - Get Optimal Restaurants'": {
+        "ai_tool": [
+          [
+            {
+              "node": "AI Agent",
+              "type": "ai_tool",
+              "index": 0
+            }
+          ]
+        ]
+      }
+    },
+    "authors": "Wayne Willingham",
+    "name": null,
+    "description": null
+  }
+}

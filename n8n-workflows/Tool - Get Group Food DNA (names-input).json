@@ -1,0 +1,401 @@
+{
+  "name": "Tool - Get Group Food DNA",
+  "nodes": [
+    {
+      "parameters": {
+        "inputSource": "workflowInputs",
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "user_id",
+              "type": "string"
+            },
+            {
+              "name": "friend_names"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ],
+      "id": "490bebad-e0b2-48c1-945b-e26cfc8807d4",
+      "name": "When Executed by Another Workflow"
+    },
+    {
+      "parameters": {
+        "jsCode": "// --- Input: group IDs come from the Resolve Group IDs node (names → UUIDs are\r\n// resolved INSIDE this workflow; the LLM only ever passes friend names).\r\nconst resolution = $('Resolve Group IDs').first().json || {};\r\nlet userIds = Array.isArray(resolution.user_ids) ? resolution.user_ids.filter(Boolean) : [];\r\n\r\nif (userIds.length === 0) {\r\n  return [{ json: {\r\n    error: resolution.resolution_error || 'No group members resolved.',\r\n    group_size: 0,\r\n    members: [],\r\n    friend_resolution: {\r\n      matched_friends: resolution.matched_friends || [],\r\n      not_found: resolution.not_found || []\r\n    }\r\n  }}];\r\n}\r\n\r\n// Each Supabase node outputs one item per row; alwaysOutputData can emit a\r\n// single empty item when a query returns no rows, so filter those out.\r\n// Throws a named error when a canvas node is missing/renamed, since n8n's\r\n// rename auto-update never touches these plain string arguments.\r\nconst rows = (nodeName) => {\r\n  let items;\r\n  try { items = $(nodeName).all(); }\r\n  catch (e) { throw new Error('rows(): no node named \"' + nodeName + '\" on the canvas - check for renames or trailing spaces'); }\r\n  return items.map(i => i.json).filter(j => j && Object.keys(j).length > 0);\r\n};\r\n\r\nconst profiles = rows('Get Profiles');\r\nconst publicProfiles = rows('Get Public Profiles');\r\nconst constraints = rows('Get Dietary Constraints');\r\nconst cuisinePrefs = rows('Get Cuisine Preferences');\r\nconst flavorProfiles = rows('Get Flavor Profiles');\r\nconst foodDislikes = rows('Get Food Dislikes');\r\n\r\n// Build a profile for each user\r\nconst groupMembers = userIds.map(userId => {\r\n  const profile = profiles.find(p => p.user_id === userId) || {};\r\n  const publicProfile = publicProfiles.find(p => p.id === userId) || {};\r\n  const userConstraints = constraints.find(c => c.user_id === userId) || {};\r\n  const userCuisines = cuisinePrefs.filter(c => c.user_id === userId) || [];\r\n  const userFlavor = flavorProfiles.find(f => f.user_id === userId) || {};\r\n  const userFoodDislikes = foodDislikes.find(d => d.user_id === userId) || {};\r\n  \r\n  return {\r\n    user_id: userId,\r\n    name: publicProfile.display_name || publicProfile.username || 'Friend',\r\n    \r\n    // Dietary constraints (HARD requirements)\r\n    allergies: userConstraints.allergies || [],\r\n    restrictions: userConstraints.restrictions || [],\r\n    never_eat: userConstraints.never_eat || [],\r\n    \r\n    // Preferences (SOFT - try to match)\r\n    favorite_foods: profile.favorite_foods || [],\r\n    dislikes: [...new Set([...(profile.dislikes || []), ...(userFoodDislikes.disliked_foods || []), ...(userFoodDislikes.avoid_ingredients || [])])],\r\n    \r\n    // Cuisine preferences\r\n    favorite_cuisines: userCuisines.map(c => c.cuisine_type),\r\n    cuisine_details: userCuisines.map(c => ({\r\n      cuisine: c.cuisine_type,\r\n      favorite_dishes: c.favorite_dishes || [],\r\n      spice_level: c.spice_level || 5\r\n    })),\r\n    \r\n    // Taste profile (user_flavor_profile.spicy_preference, 1-10 slider -\r\n    // NOT user_profiles.spicy_preference, which is a 0-100 swipe-derived score)\r\n    spicy_tolerance: userFlavor.spicy_preference || 5\r\n  };\r\n});\r\n\r\n// Compile group constraints\r\nconst allAllergies = [...new Set(groupMembers.flatMap(m => m.allergies))];\r\nconst allRestrictions = [...new Set(groupMembers.flatMap(m => m.restrictions))];\r\nconst allNeverEat = [...new Set(groupMembers.flatMap(m => m.never_eat))];\r\nconst allDislikes = [...new Set(groupMembers.flatMap(m => m.dislikes))];\r\n\r\n// Find cuisines EVERY member lists (strict - not majority)\r\nconst cuisineCounts = {};\r\ngroupMembers.forEach(m => {\r\n  m.favorite_cuisines.forEach(c => {\r\n    cuisineCounts[c] = (cuisineCounts[c] || 0) + 1;\r\n  });\r\n});\r\n\r\nconst sharedCuisines = Object.entries(cuisineCounts)\r\n  .filter(([cuisine, count]) => count === groupMembers.length)\r\n  .map(([cuisine]) => cuisine)\r\n  .sort((a, b) => cuisineCounts[b] - cuisineCounts[a]);\r\n\r\n// Find lowest spice tolerance in group\r\nconst lowestSpiceTolerance = Math.min(...groupMembers.map(m => m.spicy_tolerance));\r\n\r\nreturn [{\r\n  json: {\r\n    group_size: groupMembers.length,\r\n    members: groupMembers,\r\n    \r\n    // HARD constraints - must respect these\r\n    hard_constraints: {\r\n      all_allergies: allAllergies,\r\n      all_restrictions: allRestrictions,\r\n      all_never_eat: allNeverEat,\r\n      description: (allAllergies.length > 0 || allRestrictions.length > 0 || allNeverEat.length > 0)\r\n        ? `Must avoid: ${[...allAllergies, ...allRestrictions, ...allNeverEat].join(', ')}`\r\n        : 'No hard dietary restrictions'\r\n    },\r\n    \r\n    // SOFT preferences - try to accommodate\r\n    soft_preferences: {\r\n      shared_favorite_cuisines: sharedCuisines,\r\n      combined_dislikes: allDislikes,\r\n      max_spice_level: lowestSpiceTolerance\r\n    },\r\n    \r\n    // Recommendation summary\r\n    recommendation_notes: generateRecommendationNotes(groupMembers, sharedCuisines, allAllergies, allNeverEat),\r\n\r\n    // Name-resolution report: which requested names were matched to friends\r\n    // and which weren't (their preferences are NOT included in this output).\r\n    friend_resolution: {\r\n      matched_friends: (resolution.matched_friends || []).map(m => ({ requested_name: m.requested_name, display_name: m.display_name })),\r\n      not_found: resolution.not_found || [],\r\n      warning: (resolution.not_found || []).length\r\n        ? 'Could not match to your friends list: ' + (resolution.not_found || []).join(', ') + '. Their preferences are NOT included - tell the user.'\r\n        : null\r\n    }\r\n  }\r\n}];\r\n\r\nfunction generateRecommendationNotes(members, sharedCuisines, allergies, neverEat) {\r\n  const notes = [];\r\n  \r\n  if (allergies.length > 0) {\r\n    notes.push(`⚠️ Allergy alert: ${allergies.join(', ')} - must avoid these`);\r\n  }\r\n  \r\n  if (neverEat.length > 0) {\r\n    notes.push(`🚫 Never serve: ${neverEat.join(', ')} - hard constraints, treat like allergies`);\r\n  }\r\n  \r\n  if (sharedCuisines.length > 0) {\r\n    notes.push(`✅ Cuisines every single member enjoys: ${sharedCuisines.slice(0, 3).join(', ')}`);\r\n  } else {\r\n    notes.push(`ℹ️ No cuisine that every member lists - look for versatile restaurants`);\r\n  }\r\n  \r\n  const spiceLevels = members.map(m => m.spicy_tolerance);\r\n  if (Math.max(...spiceLevels) - Math.min(...spiceLevels) > 4) {\r\n    notes.push(`🌶️ Mixed spice preferences - choose a place with mild and spicy options`);\r\n  }\r\n  \r\n  return notes;\r\n}"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1248,
+        0
+      ],
+      "id": "b607de66-09a9-4388-9824-37aaba2fcbb4",
+      "name": "Compile Group DNA1"
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "tableId": "user_cuisine_preferences",
+        "returnAll": true,
+        "filterType": "string",
+        "filterString": "=user_id=in.({{ $('Resolve Group IDs').first().json.user_ids_string }})"
+      },
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        832,
+        0
+      ],
+      "id": "cb514f99-f7d1-4186-b8d8-54c7f0da1e30",
+      "name": "Get Cuisine Preferences",
+      "alwaysOutputData": true,
+      "executeOnce": true,
+      "credentials": {
+        "supabaseApi": {
+          "id": "sf62mjIrqsqjFw86",
+          "name": "Supabase account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "tableId": "user_dietary_constraints",
+        "returnAll": true,
+        "filterType": "string",
+        "filterString": "=user_id=in.({{ $('Resolve Group IDs').first().json.user_ids_string }})"
+      },
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        624,
+        0
+      ],
+      "id": "80fd62ae-59b6-419d-b440-a7812965cf37",
+      "name": "Get Dietary Constraints",
+      "alwaysOutputData": true,
+      "executeOnce": true,
+      "credentials": {
+        "supabaseApi": {
+          "id": "sf62mjIrqsqjFw86",
+          "name": "Supabase account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "tableId": "user_public_profiles",
+        "returnAll": true,
+        "filterType": "string",
+        "filterString": "=id=in.({{ $('Resolve Group IDs').first().json.user_ids_string }})"
+      },
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        416,
+        0
+      ],
+      "id": "c138e78f-1817-4314-95a1-9692e928de9c",
+      "name": "Get Public Profiles",
+      "alwaysOutputData": true,
+      "executeOnce": true,
+      "credentials": {
+        "supabaseApi": {
+          "id": "sf62mjIrqsqjFw86",
+          "name": "Supabase account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "tableId": "user_profiles",
+        "returnAll": true,
+        "filterType": "string",
+        "filterString": "=user_id=in.({{ $('Resolve Group IDs').first().json.user_ids_string }})"
+      },
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        208,
+        0
+      ],
+      "id": "4d59e165-5659-41a6-ba4c-3eba07047828",
+      "name": "Get Profiles",
+      "alwaysOutputData": true,
+      "executeOnce": true,
+      "credentials": {
+        "supabaseApi": {
+          "id": "sf62mjIrqsqjFw86",
+          "name": "Supabase account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "tableId": "user_flavor_profile",
+        "returnAll": true,
+        "filterType": "string",
+        "filterString": "=user_id=in.({{ $('Resolve Group IDs').first().json.user_ids_string }})"
+      },
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        1040,
+        0
+      ],
+      "id": "7f3a1c52-9d84-4b06-a2e1-c05e8b6f2d19",
+      "name": "Get Flavor Profiles",
+      "alwaysOutputData": true,
+      "executeOnce": true,
+      "credentials": {
+        "supabaseApi": {
+          "id": "sf62mjIrqsqjFw86",
+          "name": "Supabase account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "tableId": "user_food_dislikes",
+        "returnAll": true,
+        "filterType": "string",
+        "filterString": "=user_id=in.({{ $('Resolve Group IDs').first().json.user_ids_string }})"
+      },
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        1248,
+        0
+      ],
+      "id": "e5a7c913-4b2d-4f68-a0c1-9d8e7f6a5b4c",
+      "name": "Get Food Dislikes",
+      "alwaysOutputData": true,
+      "executeOnce": true,
+      "credentials": {
+        "supabaseApi": {
+          "id": "sf62mjIrqsqjFw86",
+          "name": "Supabase account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "tableId": "user_friends",
+        "returnAll": true,
+        "filterType": "string",
+        "filterString": "=or=(user_id.eq.{{ $('When Executed by Another Workflow').first().json.user_id }},friend_id.eq.{{ $('When Executed by Another Workflow').first().json.user_id }})&status=eq.accepted"
+      },
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        -560,
+        0
+      ],
+      "id": "c1627f80-92a3-44b5-8fc6-071829304152",
+      "name": "Get User's Friends",
+      "alwaysOutputData": true,
+      "credentials": {
+        "supabaseApi": {
+          "id": "sf62mjIrqsqjFw86",
+          "name": "Supabase account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const currentUserId = $('When Executed by Another Workflow').first().json.user_id;\r\n\r\n// Supabase node outputs one item per row; alwaysOutputData can emit a single\r\n// empty item when there are no rows, so filter those out.\r\nconst relationships = $input.all()\r\n  .map(i => i.json)\r\n  .filter(j => j && Object.keys(j).length > 0);\r\n\r\nconst friendIds = relationships.map(rel =>\r\n  rel.user_id === currentUserId ? rel.friend_id : rel.user_id\r\n).filter(Boolean);\r\n\r\nreturn [{\r\n  json: {\r\n    friend_ids: friendIds,\r\n    // Zero-UUID sentinel keeps id=in.(...) valid when there are no friends\r\n    friend_ids_string: friendIds.length ? friendIds.join(',') : '00000000-0000-0000-0000-000000000000'\r\n  }\r\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -384,
+        0
+      ],
+      "id": "d2738091-a3b4-45c6-9ad7-182930415263",
+      "name": "Extract Friend IDs"
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "tableId": "user_public_profiles",
+        "returnAll": true,
+        "filterType": "string",
+        "filterString": "=id=in.({{ $('Extract Friend IDs').first().json.friend_ids_string }})"
+      },
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        -208,
+        0
+      ],
+      "id": "e3849102-b4c5-46d7-8be8-293041526374",
+      "name": "Get Friend Profiles",
+      "alwaysOutputData": true,
+      "credentials": {
+        "supabaseApi": {
+          "id": "sf62mjIrqsqjFw86",
+          "name": "Supabase account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Resolve Group IDs — turns friend NAMES into UUIDs inside the workflow so the\n// LLM never transcribes a UUID. user_id is fixed-mapped from the webhook payload\n// in the parent tool node; friend_names is the only AI-filled input.\n// MATCHING LOGIC MUST STAY IDENTICAL to find-friends-match-names.js\n// (Tool - Find Friends by Name) — update both together.\nconst trigger = $('When Executed by Another Workflow').first().json || {};\nconst currentUserId = trigger.user_id;\n\nlet requestedNames = trigger.friend_names;\nif (typeof requestedNames === 'string') {\n  const s = requestedNames.trim();\n  try { requestedNames = JSON.parse(s); }\n  catch (e) { requestedNames = s.split(',').map(x => x.trim()).filter(Boolean); }\n}\nif (!Array.isArray(requestedNames)) {\n  requestedNames = (requestedNames === undefined || requestedNames === null) ? [] : [requestedNames];\n}\nrequestedNames = requestedNames.map(n => String(n).trim()).filter(Boolean);\n\nconst friendProfiles = $('Get Friend Profiles').all()\n  .map(i => i.json)\n  .filter(j => j && Object.keys(j).length > 0);\n\n// Case-insensitive: whole-query substring first, then all-tokens fallback,\n// over display_name + username (\"Tam\", \"Tamarah\", \"arieslash\", \"Tam Quarles\").\nconst matches = [];\nconst notFound = [];\nfor (const name of requestedNames) {\n  const q = name.toLowerCase();\n  const tokens = q.split(/\\s+/).filter(Boolean);\n  const haystack = (f) => ((f.display_name || '') + ' ' + (f.username || '')).toLowerCase();\n  const match =\n    friendProfiles.find(f => haystack(f).includes(q)) ||\n    friendProfiles.find(f => tokens.every(t => haystack(f).includes(t)));\n  if (match) {\n    matches.push({ requested_name: name, user_id: match.id, display_name: match.display_name, username: match.username });\n  } else {\n    notFound.push(name);\n  }\n}\n\nconst userIds = [currentUserId, ...matches.map(m => m.user_id)].filter(Boolean);\n\nreturn [{ json: {\n  user_ids: userIds,\n  user_ids_string: userIds.join(','),\n  matched_friends: matches,\n  not_found: notFound,\n  resolution_error: !currentUserId\n    ? 'user_id missing - it should be fixed-mapped from the webhook payload in the parent tool node.'\n    : (requestedNames.length === 0 ? 'friend_names missing or unparseable. Pass a comma-separated string of names, e.g. \"Tam, Bob\".' : null)\n}}];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -32,
+        0
+      ],
+      "id": "f4950213-c5d6-47e8-9cf9-304152637485",
+      "name": "Resolve Group IDs"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When Executed by Another Workflow": {
+      "main": [
+        [
+          {
+            "node": "Get User's Friends",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Cuisine Preferences": {
+      "main": [
+        [
+          {
+            "node": "Get Flavor Profiles",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Dietary Constraints": {
+      "main": [
+        [
+          {
+            "node": "Get Cuisine Preferences",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Public Profiles": {
+      "main": [
+        [
+          {
+            "node": "Get Dietary Constraints",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Profiles": {
+      "main": [
+        [
+          {
+            "node": "Get Public Profiles",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Flavor Profiles": {
+      "main": [
+        [
+          {
+            "node": "Get Food Dislikes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Food Dislikes": {
+      "main": [
+        [
+          {
+            "node": "Compile Group DNA1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get User's Friends": {
+      "main": [
+        [
+          {
+            "node": "Extract Friend IDs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Friend IDs": {
+      "main": [
+        [
+          {
+            "node": "Get Friend Profiles",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Friend Profiles": {
+      "main": [
+        [
+          {
+            "node": "Resolve Group IDs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Resolve Group IDs": {
+      "main": [
+        [
+          {
+            "node": "Get Profiles",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "af3552d9-61ca-4a91-8d91-a32c23f89321",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "0e72e2a94e1abada14298c3e829097ef63577ff1eca745b6f76371244bdd4d6d"
+  },
+  "id": "z3nG7EyWN3wQ9ozg",
+  "tags": []
+}

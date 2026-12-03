@@ -11,8 +11,7 @@
               "type": "string"
             },
             {
-              "name": "friend_names",
-              "type": "string"
+              "name": "friend_names"
             }
           ]
         }
@@ -20,10 +19,10 @@
       "type": "n8n-nodes-base.executeWorkflowTrigger",
       "typeVersion": 1.1,
       "position": [
-        -192,
+        -176,
         0
       ],
-      "id": "44074c76-7f67-4a27-9efa-6727230a6f6e",
+      "id": "7c1f2a3b-4d5e-4f60-8a71-b2c3d4e5f607",
       "name": "When Executed by Another Workflow"
     },
     {
@@ -37,19 +36,31 @@
       "type": "n8n-nodes-base.supabase",
       "typeVersion": 1,
       "position": [
-        16,
+        48,
         0
       ],
-      "id": "e4b7d9a1-3c25-4f68-b0d2-a91c5e7f3b84",
+      "id": "8d2e3b4c-5e6f-4071-9b82-c3d4e5f60718",
       "name": "Get User's Friends",
       "alwaysOutputData": true,
-      "executeOnce": true,
       "credentials": {
         "supabaseApi": {
           "id": "sf62mjIrqsqjFw86",
           "name": "Supabase account"
         }
       }
+    },
+    {
+      "parameters": {
+        "jsCode": "const currentUserId = $('When Executed by Another Workflow').first().json.user_id;\r\n\r\n// Supabase node outputs one item per row; alwaysOutputData can emit a single\r\n// empty item when there are no rows, so filter those out.\r\nconst relationships = $input.all()\r\n  .map(i => i.json)\r\n  .filter(j => j && Object.keys(j).length > 0);\r\n\r\nconst friendIds = relationships.map(rel =>\r\n  rel.user_id === currentUserId ? rel.friend_id : rel.user_id\r\n).filter(Boolean);\r\n\r\nreturn [{\r\n  json: {\r\n    friend_ids: friendIds,\r\n    // Zero-UUID sentinel keeps id=in.(...) valid when there are no friends\r\n    friend_ids_string: friendIds.length ? friendIds.join(',') : '00000000-0000-0000-0000-000000000000'\r\n  }\r\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        272,
+        0
+      ],
+      "id": "9e3f4c5d-6f70-4182-8c93-d4e5f6071829",
+      "name": "Extract Friend IDs"
     },
     {
       "parameters": {
@@ -62,13 +73,12 @@
       "type": "n8n-nodes-base.supabase",
       "typeVersion": 1,
       "position": [
-        416,
+        496,
         0
       ],
-      "id": "9c2f5e83-7a41-4d96-8b3c-f60d2a84e175",
+      "id": "af405d6e-7081-4293-9da4-e5f607182930",
       "name": "Get Friend Profiles",
       "alwaysOutputData": true,
-      "executeOnce": true,
       "credentials": {
         "supabaseApi": {
           "id": "sf62mjIrqsqjFw86",
@@ -78,28 +88,15 @@
     },
     {
       "parameters": {
-        "jsCode": "const currentUserId = $('When Executed by Another Workflow').first().json.user_id;\n\n// Supabase node outputs one item per row; alwaysOutputData can emit a single\n// empty item when there are no rows, so filter those out.\nconst relationships = $input.all()\n  .map(i => i.json)\n  .filter(j => j && Object.keys(j).length > 0);\n\nconst friendIds = relationships.map(rel =>\n  rel.user_id === currentUserId ? rel.friend_id : rel.user_id\n).filter(Boolean);\n\nreturn [{\n  json: {\n    friend_ids: friendIds,\n    // Zero-UUID sentinel keeps id=in.(...) valid when there are no friends\n    friend_ids_string: friendIds.length ? friendIds.join(',') : '00000000-0000-0000-0000-000000000000'\n  }\n}];"
+        "jsCode": "// friend_names arrives as a string (JSON array or CSV) from the AI-filled input.\n// Accept real arrays, JSON strings, CSV, or a single bare name; trim everything.\nlet requestedNames = $('When Executed by Another Workflow').first().json.friend_names;\nif (typeof requestedNames === 'string') {\n  const s = requestedNames.trim();\n  try { requestedNames = JSON.parse(s); }\n  catch (e) { requestedNames = s.split(',').map(x => x.trim()).filter(Boolean); }\n}\nif (!Array.isArray(requestedNames)) {\n  requestedNames = (requestedNames === undefined || requestedNames === null) ? [] : [requestedNames];\n}\nrequestedNames = requestedNames.map(n => String(n).trim()).filter(Boolean);\n\n// LOUD failure instead of a silent all-empty result (the RUN A bug):\n// an empty list here means the input never arrived, not \"no match\".\nif (requestedNames.length === 0) {\n  return [{ json: {\n    error: 'friend_names missing or unparseable. Pass a comma-separated string, e.g. \"Tam, Bob\". Retry the tool call with that format.',\n    matched_friends: [], not_found: [], matched_user_ids: []\n  }}];\n}\n\nconst friendProfiles = $('Get Friend Profiles').all()\n  .map(i => i.json)\n  .filter(j => j && Object.keys(j).length > 0);\n\n// Case-insensitive matching, two passes per name:\n// 1. whole-query substring of display_name or username (\"Tam\", \"Tamarah\", \"arieslash\")\n// 2. fallback: every whitespace token appears somewhere (\"Tam Quarles\")\nconst matches = [];\nconst notFound = [];\n\nfor (const name of requestedNames) {\n  const q = name.toLowerCase();\n  const tokens = q.split(/\\s+/).filter(Boolean);\n  const haystack = (f) => ((f.display_name || '') + ' ' + (f.username || '')).toLowerCase();\n\n  const match =\n    friendProfiles.find(f => haystack(f).includes(q)) ||\n    friendProfiles.find(f => tokens.every(t => haystack(f).includes(t)));\n\n  if (match) {\n    matches.push({ requested_name: name, user_id: match.id, display_name: match.display_name, username: match.username });\n  } else {\n    notFound.push(name);\n  }\n}\n\nreturn [{ json: { matched_friends: matches, not_found: notFound, matched_user_ids: matches.map(m => m.user_id) } }];\n"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        208,
+        720,
         0
       ],
-      "id": "33c76143-7cb9-4865-81fd-96b455e2ef9b",
-      "name": "Extract Friend IDs"
-    },
-    {
-      "parameters": {
-        "jsCode": "// friend_names arrives as a string (JSON array or CSV) from the $fromAI input\nlet requestedNames = $('When Executed by Another Workflow').first().json.friend_names;\nif (typeof requestedNames === 'string') {\n  try { requestedNames = JSON.parse(requestedNames); }\n  catch (e) { requestedNames = requestedNames.split(',').map(s => s.trim()).filter(Boolean); }\n}\nif (!Array.isArray(requestedNames)) requestedNames = [];\n\nconst friendProfiles = $('Get Friend Profiles').all()\n  .map(i => i.json)\n  .filter(j => j && Object.keys(j).length > 0);\n\nconst matches = [];\nconst notFound = [];\n\nfor (const name of requestedNames) {\n  const nameLower = String(name).toLowerCase();\n  const match = friendProfiles.find(f =>\n    (f.display_name && f.display_name.toLowerCase().includes(nameLower)) ||\n    (f.username && f.username.toLowerCase().includes(nameLower))\n  );\n  if (match) {\n    matches.push({ requested_name: name, user_id: match.id, display_name: match.display_name, username: match.username });\n  } else {\n    notFound.push(name);\n  }\n}\n\nreturn [{ json: { matched_friends: matches, not_found: notFound, matched_user_ids: matches.map(m => m.user_id) } }];"
-      },
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
-      "position": [
-        624,
-        0
-      ],
-      "id": "447176cc-a1ae-44d6-899e-a9ac680ff23c",
+      "id": "b0516e7f-8192-43a4-8eb5-f60718293041",
       "name": "Match Names"
     }
   ],
@@ -127,17 +124,6 @@
         ]
       ]
     },
-    "Get Friend Profiles": {
-      "main": [
-        [
-          {
-            "node": "Match Names",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
     "Extract Friend IDs": {
       "main": [
         [
@@ -148,15 +134,22 @@
           }
         ]
       ]
+    },
+    "Get Friend Profiles": {
+      "main": [
+        [
+          {
+            "node": "Match Names",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
     }
   },
   "active": false,
   "settings": {
     "executionOrder": "v1"
-  },
-  "versionId": "18e5d977-bac8-4799-a5e3-4ed63e651c8b",
-  "meta": {
-    "instanceId": "0e72e2a94e1abada14298c3e829097ef63577ff1eca745b6f76371244bdd4d6d"
   },
   "id": "aBnKquRFZaLH842o",
   "tags": []
